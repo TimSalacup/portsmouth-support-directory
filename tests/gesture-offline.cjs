@@ -40,7 +40,7 @@ const root=path.join(__dirname,'..')
  await page.evaluate(()=>controller.step(-1));assert.deepEqual(await page.evaluate(()=>steps),[1,-1,1,-1])
  // Resize during a partial drag cancels it, and disposal cancels pending timers.
  await page.evaluate(()=>{wheel(150);panel.style.height='360px'})
- await page.waitForTimeout(40);assert.equal(await page.evaluate(()=>offset()),0)
+ await page.waitForTimeout(300);assert.equal(await page.evaluate(()=>offset()),0)
  await page.evaluate(()=>{wheel(300);controller.destroy()});await page.waitForTimeout(250)
  assert.deepEqual(await page.evaluate(()=>steps),[1,-1,1,-1])
  console.log('PASS continuous wheel travel, clipping, reversal, <50% return, >50% commit, pointer drag, nested reading, reduced motion, resize and cleanup')

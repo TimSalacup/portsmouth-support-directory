@@ -115,10 +115,26 @@ export function attachSegmentNavigation(viewport, commit, {
     paint(0)
     markMoving(false)
   }
-  const observer = new ResizeObserver(reset)
+  let previousHeight = height()
+  const observer = new ResizeObserver(() => {
+    const nextHeight = height()
+    if (nextHeight === previousHeight) return
+    const oldHeight = previousHeight
+    previousHeight = nextHeight
+    if (!nextHeight || !oldHeight) { reset(); return }
+    // Keep a phone drag alive when browser chrome changes the available height.
+    // Preserve the visible proportion; subsequent movement remains pixel based.
+    if (animation) { cancelAnimationFrame(animation); animation = null }
+    if (offset) paint(offset * nextHeight / oldHeight)
+    if (!pointer && offset) settle()
+  })
   observer.observe(eventTarget)
   const click = event => { if (performance.now() < suppressClickUntil) event.preventDefault() }
-  const events = { click, wheel, pointerdown, pointermove, pointerup, pointercancel: reset, lostpointercapture: () => { if (pointer) reset() }, keydown }
+  const events = { click, wheel, pointerdown, pointermove, pointerup, pointercancel: reset, lostpointercapture: event => {
+    // Touch starts with implicit capture on the touched child. Its bubbling loss
+    // during transfer to this panel must not cancel the newly captured gesture.
+    if (pointer && event.target === eventTarget && !eventTarget.hasPointerCapture?.(pointer.id)) reset()
+  }, keydown }
   for (const [name, handler] of Object.entries(events)) eventTarget.addEventListener(name, handler, { passive: false })
   window.addEventListener?.('pointerup', pointerup)
   reduced.addEventListener('change', reset)

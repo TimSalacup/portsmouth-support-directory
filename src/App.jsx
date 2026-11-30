@@ -19,18 +19,18 @@ import categoryImage11 from './assets/categories/mental-health-in-crisis.webp'
 import categoryImage12 from './assets/categories/other-resources.webp'
 
 const categories = [
-  { title: "Mental Wellbeing Resources", image: categoryImage1 },
-  { title: "Veterans Support", image: categoryImage2 },
-  { title: "Elderly Support", image: categoryImage3 },
-  { title: "Relationship Support", image: categoryImage4 },
-  { title: "Bereavement", image: categoryImage5 },
-  { title: "Citizens Advice", image: categoryImage6 },
-  { title: "Domestic Abuse and Rape", image: categoryImage7 },
-  { title: "Smoking, Alcohol, Weight Management, Drug  and Substance Abuse", image: categoryImage8 },
-  { title: "End of Life Support", image: categoryImage9 },
-  { title: "Paediatrics", image: categoryImage10 },
-  { title: "Mental Health in Crisis", image: categoryImage11 },
-  { title: "Other Resources", image: categoryImage12 }
+  { title: "Mental Wellbeing Resources", id: "mental-wellbeing-resources", image: categoryImage1 },
+  { title: "Veterans Support", id: "veterans-support", image: categoryImage2 },
+  { title: "Elderly Support", id: "elderly-support", image: categoryImage3 },
+  { title: "Relationship Support", id: "relationship-support", image: categoryImage4 },
+  { title: "Bereavement", id: "bereavement", image: categoryImage5 },
+  { title: "Citizens Advice", id: "citizens-advice", image: categoryImage6 },
+  { title: "Domestic Abuse and Rape", id: "domestic-abuse-and-rape", image: categoryImage7 },
+  { title: "Smoking, Alcohol, Weight Management, Drug  and Substance Abuse", id: "drugs-and-substance-abuse", image: categoryImage8 },
+  { title: "End of Life Support", id: "end-of-life-support", image: categoryImage9 },
+  { title: "Paediatrics", id: "paediatrics", image: categoryImage10 },
+  { title: "Mental Health in Crisis", id: "mental-health-in-crisis", image: categoryImage11 },
+  { title: "Other Resources", id: "other-resources", image: categoryImage12 }
 ]
 
 export default function App() {
@@ -48,7 +48,14 @@ export default function App() {
   }, [])
 
   useEffect(() => {
-    const resize = () => { setColumns(columnsForWidth(window.innerWidth)); close() }
+    let layoutWidth = window.innerWidth
+    const resize = () => {
+      // Mobile browser chrome changes height during a swipe, not the grid layout.
+      if (window.innerWidth === layoutWidth) return
+      layoutWidth = window.innerWidth
+      setColumns(columnsForWidth(layoutWidth))
+      close()
+    }
     window.addEventListener('resize', resize)
     return () => window.removeEventListener('resize', resize)
   }, [close])
@@ -147,7 +154,7 @@ export default function App() {
               const hidden = selectedIndex !== null && !selected
               const position = categoryPosition(index, columns, selectedIndex)
               return (
-                <li key={category.title} className={`category-slot ${selected ? 'is-selected' : ''} ${hidden ? 'is-muted' : ''}`}
+                <li key={category.id} className={`category-slot ${selected ? 'is-selected' : ''} ${hidden ? 'is-muted' : ''}`}
                   style={{ gridColumn: position.column, gridRow: position.row,
                     transform: selected && !closing ? `translateX(calc(-${position.column - 1} * (100% + 24px)))` : undefined }}
                   aria-hidden={hidden || undefined} inert={hidden || undefined}>
@@ -176,7 +183,7 @@ export default function App() {
             style={{ gridColumn: columns === 1 ? 1 : `2 / ${columns + 1}`, gridRow: columns === 1 ? selectedRow + 1 : selectedRow }}
             inert={selection.phase !== 'open' || undefined} aria-hidden={selection.phase !== 'open' || undefined}>
             <DetailPanel key={selectedIndex} active={selection.phase === 'open'} category={categories[selectedIndex].title}
-              segments={directoryData[categories[selectedIndex].title.toLowerCase().replace(/[^a-z0-9]+/g, '-')]} close={close} />
+              segments={directoryData[categories[selectedIndex].id]} close={close} />
           </section>}
         </div>
       </main>

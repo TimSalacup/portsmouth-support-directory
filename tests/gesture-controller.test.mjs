@@ -32,7 +32,7 @@ assert.equal(offset(),0,'A click after a wheel peek must settle the pending offs
 view.scrollHeight=1200;wheel(700);assert.equal(view.scrollTop,700);assert.equal(offset(),0)
 wheel(200);assert.equal(view.scrollTop,800);assert.equal(offset(),-100)
 wheel(-100);assert.equal(offset(),0);wheel(-60);assert.equal(view.scrollTop,740)
-view.scrollTop=800;wheel(230);resize();assert.equal(offset(),0)
+view.scrollTop=800;wheel(230);resize();assert.equal(offset(),-230);emit('pointercancel',{});assert.equal(offset(),0)
 api.step(-1);assert.deepEqual(steps,[1,-1,-1])
 wheel(300);api.destroy();await new Promise(r=>setTimeout(r,200));assert.deepEqual(steps,[1,-1,-1])
 console.log('PASS controller event integration: continuous travel, reversal, majority settlement, pointer drag, nested reading, resize, buttons, reduced motion and disposal')
