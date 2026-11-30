@@ -13,28 +13,7 @@ const root = path.join(__dirname, '..')
  await page.addScriptTag({ content: module + '\nwindow.api={attachSegmentNavigation,lockDocumentScroll};' })
  const result = await page.evaluate(async () => {
   const panel = document.getElementById('panel')
-  let steps = 0
-  const cleanup = window.api.attachSegmentNavigation(panel, n => { steps += n })
-  const wheel = delta => { const e = new WheelEvent('wheel', {deltaY:delta,bubbles:true,cancelable:true});panel.dispatchEvent(e);return e.defaultPrevented }
   const assertions=[]
-  assertions.push(wheel(120) && steps===1)
-  document.getElementById('record').style.height='1000px'
-  assertions.push(wheel(100) && steps===1) // momentum blocked even when new record can scroll
-  await new Promise(r=>setTimeout(r,760))
-  assertions.push(!wheel(100) && steps===1)
-  panel.scrollTop=panel.scrollHeight
-  assertions.push(wheel(100) && steps===1) // same gesture cannot leave a long record
-  await new Promise(r=>setTimeout(r,760))
-  assertions.push(wheel(100) && steps===2)
-  panel.scrollTop=0
-  panel.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowUp',bubbles:true,cancelable:true}))
-  assertions.push(steps===1)
-  panel.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowUp',repeat:true,bubbles:true,cancelable:true}))
-  assertions.push(steps===1)
-  const touch=(type,y)=>{const event=new Event(type,{bubbles:true,cancelable:true});Object.defineProperties(event,{touches:{value:type==='touchend'?[]:[{clientY:y,clientX:50}]},changedTouches:{value:[{clientY:y,clientX:50}]}});panel.dispatchEvent(event)}
-  touch('touchstart',50);touch('touchend',140);assertions.push(steps===0)
-  touch('touchstart',50);touch('touchcancel',140);assertions.push(steps===0)
-  cleanup();wheel(120);assertions.push(steps===0)
   window.scrollTo(0,300)
   const oldBody=document.body.getAttribute('style'), oldRoot=document.documentElement.getAttribute('style')
   const before=panel.getBoundingClientRect();const release=window.api.lockDocumentScroll()
@@ -45,7 +24,7 @@ const root = path.join(__dirname, '..')
   return { assertions, lockState: {body:document.body.getAttribute('style'),root:document.documentElement.getAttribute('style'),y:window.scrollY,oldBody,oldRoot} }
  })
  assert.ok(result.assertions.every(Boolean), JSON.stringify(result))
- console.log('PASS actual DOM modules: wheel, momentum, overflow, keyboard, touch/cancel, listener cleanup, scroll-lock geometry and idempotent restoration')
+ console.log('PASS actual DOM module: scroll-lock geometry and idempotent restoration')
  const css=fs.readFileSync(path.join(root,'src/index.css'),'utf8').replace('@import "tailwindcss";','')
  for(const [width,height] of [[320,568],[390,844],[768,600],[1440,900],[800,360]]) {
   await page.setViewportSize({width,height})

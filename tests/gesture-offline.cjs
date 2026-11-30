@@ -1,0 +1,48 @@
+// Actual controller + stylesheet in Chromium; not a full React entry-point render.
+const {chromium}=require(process.env.PLAYWRIGHT_MODULE || 'playwright')
+const fs=require('node:fs'), path=require('node:path'), assert=require('node:assert/strict')
+const root=path.join(__dirname,'..')
+;(async()=>{
+ const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH || '/usr/bin/chromium',args:['--no-sandbox']})
+ try {
+ const page=await browser.newPage()
+ const css=fs.readFileSync(path.join(root,'src/index.css'),'utf8').replace(/^@import .*;$/gm,'')
+ await page.setContent(`<style>${css}#window{height:400px;width:400px;flex:none}#current{height:100%}</style><div id="window" class="segment-window" tabindex="-1"><div class="segment-pane" style="transform:translateY(calc(-100% + var(--segment-offset,0px)))">Previous</div><div class="segment-pane" style="transform:translateY(var(--segment-offset,0px))"><div id="current" class="segment-scroll"><div id="text">Current</div></div></div><div class="segment-pane" style="transform:translateY(calc(100% + var(--segment-offset,0px)))">Next</div></div>`)
+ await page.addScriptTag({content:fs.readFileSync(path.join(root,'src/segment-navigation.mjs'),'utf8').replace(/^export /gm,'')+'\nwindow.attach=attachSegmentNavigation'})
+ await page.evaluate(()=>{window.steps=[];window.panel=document.querySelector('#window');window.view=document.querySelector('#current');window.controller=window.attach(view,n=>{steps.push(n);panel.style.setProperty("--segment-offset","0px")},{eventTarget:panel,hasPrevious:true,hasNext:true});window.wheel=d=>panel.dispatchEvent(new WheelEvent('wheel',{deltaY:d,bubbles:true,cancelable:true}));window.offset=()=>parseFloat(panel.style.getPropertyValue('--segment-offset'))||0})
+ await page.waitForTimeout(40)
+ await page.evaluate(()=>wheel(140))
+ assert.equal(await page.evaluate(()=>offset()),-140)
+ assert.equal(await page.evaluate(()=>getComputedStyle(panel).overflow),'hidden')
+ const travel=await page.locator('.segment-pane').evaluateAll(nodes=>nodes.map(n=>n.getBoundingClientRect().top))
+ assert.equal(travel[2]-travel[1],400)
+ await page.evaluate(()=>wheel(-60)); assert.equal(await page.evaluate(()=>offset()),-80)
+ await page.waitForTimeout(470);assert.deepEqual(await page.evaluate(()=>steps),[])
+ await page.evaluate(()=>{wheel(140);wheel(100)})
+ assert.equal(await page.evaluate(()=>offset()),-240)
+ await page.waitForTimeout(470);assert.deepEqual(await page.evaluate(()=>steps),[1])
+ // Opposite pointer drag: incoming previous pane follows the pointer continuously.
+ await page.locator('#window').dispatchEvent('pointerdown',{pointerId:1,pointerType:'touch',isPrimary:true,button:0,clientX:50,clientY:60})
+ // Synthetic pointers cannot capture; remove capture only for this isolated dispatch test.
+ await page.evaluate(()=>panel.setPointerCapture=()=>{})
+ await page.locator('#window').dispatchEvent('pointermove',{pointerId:1,pointerType:'touch',clientX:50,clientY:310})
+ assert.equal(await page.evaluate(()=>offset()),250)
+ await page.locator('#window').dispatchEvent('pointerup',{pointerId:1,pointerType:'touch',clientY:310})
+ await page.waitForTimeout(280);assert.deepEqual(await page.evaluate(()=>steps),[1,-1])
+ // Long content consumes distance before slide movement; reverse reads upward.
+ await page.evaluate(()=>{document.querySelector('#text').style.height='1200px';wheel(100)})
+ assert.equal(await page.evaluate(()=>view.scrollTop),100);assert.equal(await page.evaluate(()=>offset()),0)
+ await page.evaluate(()=>wheel(-70));assert.equal(await page.evaluate(()=>view.scrollTop),30)
+ await page.evaluate(()=>{view.scrollTop=view.scrollHeight;wheel(230)})
+ assert.equal(await page.evaluate(()=>offset()),-230)
+ await page.waitForTimeout(470);assert.deepEqual(await page.evaluate(()=>steps),[1,-1,1])
+ await page.emulateMedia({reducedMotion:'reduce'});await page.waitForTimeout(30)
+ await page.evaluate(()=>controller.step(-1));assert.deepEqual(await page.evaluate(()=>steps),[1,-1,1,-1])
+ // Resize during a partial drag cancels it, and disposal cancels pending timers.
+ await page.evaluate(()=>{wheel(150);panel.style.height='360px'})
+ await page.waitForTimeout(40);assert.equal(await page.evaluate(()=>offset()),0)
+ await page.evaluate(()=>{wheel(300);controller.destroy()});await page.waitForTimeout(250)
+ assert.deepEqual(await page.evaluate(()=>steps),[1,-1,1,-1])
+ console.log('PASS continuous wheel travel, clipping, reversal, <50% return, >50% commit, pointer drag, nested reading, reduced motion, resize and cleanup')
+ }finally{await browser.close()}
+})().catch(e=>{console.error(e);process.exitCode=1})

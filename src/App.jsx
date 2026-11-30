@@ -26,7 +26,7 @@ const categories = [
   { title: "Bereavement", image: categoryImage5 },
   { title: "Citizens Advice", image: categoryImage6 },
   { title: "Domestic Abuse and Rape", image: categoryImage7 },
-  { title: "Drugs and Substance Abuse", image: categoryImage8 },
+  { title: "Smoking, Alcohol, Weight Management, Drug  and Substance Abuse", image: categoryImage8 },
   { title: "End of Life Support", image: categoryImage9 },
   { title: "Paediatrics", image: categoryImage10 },
   { title: "Mental Health in Crisis", image: categoryImage11 },

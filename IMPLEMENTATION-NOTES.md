@@ -139,3 +139,11 @@ All 70 segments, category order, 137 contact rows, and 63 website/email links ar
 Below 1024px, normal and compact card heights are lengths derived from the grid column and viewport respectively, so the browser can interpolate them. The 400ms ease-out starts at selection, fits within the existing 440ms opening period, and reverses when Return starts closing. Under 640px, padding and title size ease along with the card, and the “view” hint fades and collapses. Desktop behavior is unchanged; reduced-motion users get the compact layout without a resize transition.
 
 The Node regression suite and test syntax passed. The local CSS browser fixture is included, but Chromium could not start in the available environment. Vite and ESLint were unavailable, so build and lint could not run.
+
+
+## Continuous gesture revision (2026-11-30)
+Base: user archive e10eee1343ed7ffecff7bf02c14caf939f997211, SHA-256 a23fce7d142bd61be8e03a27a0bf4b8e83dd3277d6610b6378c7b1421e03a4a3.
+
+Wheel/pointer distance now moves the active and neighboring panes directly. After pointer release or 180 ms wheel quiet, the pane occupying more than half the viewport wins; exactly half returns to the current pane. Settling uses 240 ms ease-out, omitted for reduced motion. Long listings consume scrolling before any excess moves between panes. Preview panes are inert; arrows, keyboard reading, Return/Escape, document locking and the supplied mobile card sizing remain.
+
+Validation: all four Node suites passed; JSX parsed successfully. Supplied data, assets, App.jsx, header motion, layout helpers and package/lock files are unchanged. Added tests/gesture-entry.cjs for the actual Vite entry point, plus controller and isolated browser checks. Browser tests could not run: /usr/bin/chromium refers to a missing /usr/lib/chromium/chromium executable. npm ci returned registry HTTP 403; dev/build/lint then reported missing Vite/ESLint. Full React rendering, real touch hardware, visual settling, loaded fonts and browser focus geometry therefore remain unverified in this environment. No publishing performed.

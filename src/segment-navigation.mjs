@@ -1,92 +1,135 @@
-// One wheel gesture can scroll one segment OR change one segment, never both.
-export function createWheelGate({ quietMs = 260, cooldownMs = 700, threshold = 48 } = {}) {
-  let lastEvent = -Infinity
-  let lastStep = -Infinity
-  let used = false
-  let total = 0
-  let direction = 0
-  let stepped = false
-  return {
-    blocks(time) { return stepped && time - lastEvent <= quietMs },
-    feed(delta, time, canScroll) {
-      if (time - lastEvent > quietMs) { used = false; total = 0; direction = 0; stepped = false }
-      lastEvent = time
-      if (canScroll) { used = true; return 0 }
-      if (used || time - lastStep < cooldownMs) return 0
-      const nextDirection = Math.sign(delta)
-      if (nextDirection !== direction) total = 0
-      direction = nextDirection
-      total += Math.abs(delta)
-      if (total < threshold || !direction) return 0
-      used = true
-      lastStep = time
-      stepped = true
-      return direction
-    },
-  }
+// Drag/scroll distance is measured in panel pixels, not wheel ticks.
+export function settleDirection(offset, height) {
+  return height > 0 && Math.abs(offset) > height / 2 ? -Math.sign(offset) : 0
 }
 
-export function attachSegmentNavigation(viewport, step, { eventTarget = viewport, isBlocked = () => false } = {}) {
-  const gate = createWheelGate()
-  const canScroll = direction => direction > 0
-    ? viewport.scrollTop + viewport.clientHeight < viewport.scrollHeight - 2
-    : viewport.scrollTop > 2
+export function attachSegmentNavigation(viewport, commit, {
+  eventTarget = viewport, hasPrevious = false, hasNext = false, onMoving = () => {},
+} = {}) {
+  let offset = 0, timer, animation, pointer, destroyed = false, moving = false, suppressClickUntil = 0
+  const reduced = window.matchMedia('(prefers-reduced-motion: reduce)')
+  const height = () => eventTarget.clientHeight
+  const paint = value => {
+    offset = value
+    eventTarget.style.setProperty('--segment-offset', `${value}px`)
+  }
+  const markMoving = value => {
+    if (moving === value) return
+    moving = value
+    if (value) eventTarget.focus({ preventScroll: true })
+    onMoving(value)
+  }
+  const readRoom = direction => direction > 0
+    ? viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop
+    : viewport.scrollTop
+  const finish = direction => {
+    animation = null
+    // Keep the completed transform until React installs the new pane; its layout
+    // effect resets the CSS offset before paint, avoiding an old-content flash.
+    if (!direction) paint(0)
+    else offset = 0
+    markMoving(false)
+    if (direction && !destroyed) commit(direction)
+  }
+  const settle = (direction = settleDirection(offset, height())) => {
+    clearTimeout(timer)
+    if (animation || destroyed) return
+    if ((!hasNext && direction > 0) || (!hasPrevious && direction < 0)) direction = 0
+    const end = -direction * height(), start = offset
+    if (reduced.matches || Math.abs(end - start) < .5) { finish(direction); return }
+    markMoving(true)
+    const started = performance.now()
+    const tick = now => {
+      const progress = Math.min(1, (now - started) / 240)
+      paint(start + (end - start) * (1 - (1 - progress) ** 3))
+      if (progress < 1) animation = requestAnimationFrame(tick)
+      else finish(direction)
+    }
+    animation = requestAnimationFrame(tick)
+  }
+  const move = delta => {
+    if (animation || !delta) return
+    // Read the current listing first; only the remaining drag enters the carousel.
+    if (Math.abs(offset) < .5 && readRoom(Math.sign(delta)) > 1) {
+      const before = viewport.scrollTop
+      viewport.scrollTop += delta
+      delta -= viewport.scrollTop - before
+    }
+    const next = Math.max(hasNext ? -height() : 0, Math.min(hasPrevious ? height() : 0, offset - delta))
+    if (next !== offset) { markMoving(true); paint(next) }
+  }
   const wheel = event => {
     if (event.ctrlKey || Math.abs(event.deltaX) > Math.abs(event.deltaY)) return
-    const delta = event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? viewport.clientHeight : 1)
-    const scrollable = canScroll(Math.sign(delta))
-    const time = performance.now()
-    const blocked = gate.blocks(time)
-    const move = gate.feed(delta, time, scrollable)
-    if (!scrollable || blocked || isBlocked()) event.preventDefault()
-    if (move && !isBlocked()) step(move)
+    event.preventDefault()
+    if (animation || pointer) return
+    move(event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? height() : 1))
+    clearTimeout(timer)
+    timer = setTimeout(() => settle(), 180)
   }
-  let touch = null
-  const touchstart = event => {
-    if (isBlocked() || event.touches.length !== 1) { touch = null; return }
-    touch = { y: event.touches[0].clientY, x: event.touches[0].clientX, top: viewport.scrollTop,
-      up: !canScroll(-1), down: !canScroll(1), moved: false }
+  const pointerdown = event => {
+    if (animation || event.button !== 0 || event.isPrimary === false || (event.target.closest('button,input,textarea,select') || (event.pointerType !== 'touch' && event.target.closest('a')))) return
+    const rect = viewport.getBoundingClientRect?.()
+    if (rect && event.clientX >= rect.left + viewport.clientWidth) return
+    clearTimeout(timer)
+    pointer = { id: event.pointerId, y: event.clientY, x: event.clientX, moved: false }
+    // Capture only after an actual drag, leaving ordinary clicks/text selection intact.
   }
-  const touchmove = event => {
-    if (isBlocked()) { event.preventDefault(); return }
-    if (!touch || event.touches.length !== 1) return
-    if (Math.abs(viewport.scrollTop - touch.top) > 2) touch.moved = true
-    const direction = Math.sign(touch.y - event.touches[0].clientY)
-    if (!canScroll(direction)) event.preventDefault()
+  const pointermove = event => {
+    if (!pointer || pointer.id !== event.pointerId) return
+    const delta = pointer.y - event.clientY
+    if (!pointer.moved && Math.abs(delta) < 5) return
+    if (!pointer.moved && Math.abs(event.clientX - pointer.x) > Math.abs(delta)) { pointer = null; return }
+    pointer.moved = true
+    eventTarget.setPointerCapture?.(event.pointerId)
+    event.preventDefault()
+    move(delta)
+    pointer.y = event.clientY
   }
-  const touchend = event => {
-    if (isBlocked() || !touch || !event.changedTouches.length) return
-    const dy = touch.y - event.changedTouches[0].clientY
-    const dx = touch.x - event.changedTouches[0].clientX
-    if (!touch.moved && Math.abs(viewport.scrollTop - touch.top) < 3 && Math.abs(dy) >= 64 && Math.abs(dy) > Math.abs(dx) * 1.3
-      && (dy > 0 ? touch.down : touch.up)) step(Math.sign(dy))
-    touch = null
+  const pointerup = event => {
+    if (!pointer || pointer.id !== event.pointerId) return
+    const moved = pointer.moved
+    pointer = null
+    if (eventTarget.hasPointerCapture?.(event.pointerId)) eventTarget.releasePointerCapture(event.pointerId)
+    if (moved) suppressClickUntil = performance.now() + 400
+    if (moved || offset) settle()
+  }
+  const step = direction => {
+    if (animation || pointer) return
+    settle(direction)
   }
   const keydown = event => {
-    if (event.target.closest('a, button, input, textarea, select') || event.altKey || event.ctrlKey || event.metaKey) return
+    if (event.target.closest('a,button,input,textarea,select') || event.altKey || event.ctrlKey || event.metaKey) return
     const direction = ['ArrowDown', 'PageDown', ' '].includes(event.key) ? (event.shiftKey ? -1 : 1)
       : ['ArrowUp', 'PageUp'].includes(event.key) ? -1 : 0
     if (!direction) return
     event.preventDefault()
-    if (event.repeat || isBlocked()) return
-    if (canScroll(direction)) viewport.scrollBy({ top: direction * (event.key.startsWith('Arrow') ? 48 : viewport.clientHeight * .85), behavior: 'instant' })
+    if (event.repeat || animation) return
+    if (!offset && readRoom(direction) > 1) viewport.scrollBy({ top: direction * (event.key.startsWith('Arrow') ? 48 : height() * .85), behavior: 'instant' })
     else step(direction)
   }
-  const touchcancel = () => { touch = null }
-  eventTarget.addEventListener('wheel', wheel, { passive: false })
-  eventTarget.addEventListener('touchstart', touchstart, { passive: true })
-  eventTarget.addEventListener('touchmove', touchmove, { passive: false })
-  eventTarget.addEventListener('touchend', touchend)
-  eventTarget.addEventListener('touchcancel', touchcancel)
-  eventTarget.addEventListener('keydown', keydown)
-  return () => {
-    eventTarget.removeEventListener('wheel', wheel)
-    eventTarget.removeEventListener('touchstart', touchstart)
-    eventTarget.removeEventListener('touchmove', touchmove)
-    eventTarget.removeEventListener('touchend', touchend)
-    eventTarget.removeEventListener('touchcancel', touchcancel)
-    eventTarget.removeEventListener('keydown', keydown)
+  const reset = () => {
+    clearTimeout(timer)
+    cancelAnimationFrame(animation)
+    animation = null
+    pointer = null
+    paint(0)
+    markMoving(false)
   }
+  const observer = new ResizeObserver(reset)
+  observer.observe(eventTarget)
+  const click = event => { if (performance.now() < suppressClickUntil) event.preventDefault() }
+  const events = { click, wheel, pointerdown, pointermove, pointerup, pointercancel: reset, lostpointercapture: () => { if (pointer) reset() }, keydown }
+  for (const [name, handler] of Object.entries(events)) eventTarget.addEventListener(name, handler, { passive: false })
+  window.addEventListener?.('pointerup', pointerup)
+  reduced.addEventListener('change', reset)
+  return { step, destroy() {
+    destroyed = true
+    reset()
+    observer.disconnect()
+    window.removeEventListener?.('pointerup', pointerup)
+    reduced.removeEventListener('change', reset)
+    for (const [name, handler] of Object.entries(events)) eventTarget.removeEventListener(name, handler)
+  } }
 }
 
 // Keep the existing content width when removing the document scrollbar.

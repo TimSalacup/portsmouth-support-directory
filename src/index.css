@@ -325,3 +325,8 @@ body { margin: 0; min-width: 320px; }
 .segment-content, .segment-content a, .crisis-source-note { user-select: text; -webkit-user-select: text; }
 
 .segment-contact-heading { margin: 0 0 8px; font: inherit; font-weight: 600; }
+
+/* Direct gesture travel; the controller eases only after release. */
+.segment-window { touch-action: pan-x pinch-zoom; }
+.segment-window .segment-scroll { touch-action: pan-x pinch-zoom; }
+.is-dragging .segment-pane { pointer-events: none; }
