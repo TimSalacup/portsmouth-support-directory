@@ -36,7 +36,7 @@ const link=new Target();link.closest=selector=>selector==='a'?link:null
 down(link);up();assert.equal(emit('click',{target:link}).defaultPrevented,false)
 down(link);move(250);assert.equal(offset(),-100);up();assert.equal(emit('click',{target:link}).defaultPrevented,true)
 view.scrollHeight=1000;down();move(250);assert.equal(view.scrollTop,100);assert.equal(offset(),0);up()
-view.scrollTop=view.scrollHeight;down();move(250);assert.equal(offset(),-100)
+view.scrollTop=view.scrollHeight;down();move(250);assert.equal(offset(),-160)
 panel.captured=false;emit('lostpointercapture',{target:panel});assert.equal(offset(),0,'Actual panel capture loss cancels safely')
 api.destroy()
 const source=fs.readFileSync(new URL('../src/App.jsx',import.meta.url),'utf8')

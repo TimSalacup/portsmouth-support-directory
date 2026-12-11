@@ -47,15 +47,29 @@ export function attachSegmentNavigation(viewport, commit, {
     }
     animation = requestAnimationFrame(tick)
   }
-  const move = delta => {
+  const move = (delta, slideGain = 1) => {
     if (animation || !delta) return
-    // Read the current listing first; only the remaining drag enters the carousel.
-    if (Math.abs(offset) < .5 && readRoom(Math.sign(delta)) > 1) {
-      const before = viewport.scrollTop
-      viewport.scrollTop += delta
-      delta -= viewport.scrollTop - before
+    // If the drag reverses, put the current listing back in view before moving
+    // its text. A single event can cross the seam in either direction.
+    if (offset && Math.sign(offset) === Math.sign(delta)) {
+      const back = Math.sign(delta) * Math.min(Math.abs(delta), Math.abs(offset) / slideGain)
+      const remainingOffset = offset - back * slideGain
+      paint(Math.abs(remainingOffset) < 1e-6 ? 0 : remainingOffset)
+      delta -= back
     }
-    const next = Math.max(hasNext ? -height() : 0, Math.min(hasPrevious ? height() : 0, offset - delta))
+    // Only distance beyond the reading boundary belongs to the carousel.
+    // Do not use the difference between requested and actual scrollTop:
+    // browsers can round that value even when the text is far from an edge.
+    if (!offset && delta) {
+      const direction = Math.sign(delta)
+      const room = Math.max(0, readRoom(direction))
+      if (room) {
+        const reading = Math.min(room, Math.abs(delta))
+        viewport.scrollTop += reading * direction
+        delta -= reading * direction
+      }
+    }
+    const next = Math.max(hasNext ? -height() : 0, Math.min(hasPrevious ? height() : 0, offset - delta * slideGain))
     if (next !== offset) { markMoving(true); paint(next) }
   }
   const wheel = event => {
@@ -69,9 +83,13 @@ export function attachSegmentNavigation(viewport, commit, {
   const pointerdown = event => {
     if (animation || event.button !== 0 || event.isPrimary === false || (event.target.closest('button,input,textarea,select') || (event.pointerType !== 'touch' && event.target.closest('a')))) return
     const rect = viewport.getBoundingClientRect?.()
-    if (rect && event.clientX >= rect.left + viewport.clientWidth) return
+    if (event.pointerType !== 'touch' && rect && event.clientX >= rect.left + viewport.clientWidth) return
     clearTimeout(timer)
-    pointer = { id: event.pointerId, y: event.clientY, x: event.clientX, moved: false }
+    // Leave room for a comfortable continuation after a long listing used
+    // the first part of the swipe. Only the pane travel is accelerated, not
+    // text scrolling, and release still uses the visible majority.
+    const slideGain = event.pointerType === 'touch' && viewport.scrollHeight - viewport.clientHeight > 1 ? 1.6 : 1
+    pointer = { id: event.pointerId, y: event.clientY, x: event.clientX, moved: false, slideGain }
     // Capture only after an actual drag, leaving ordinary clicks/text selection intact.
   }
   const pointermove = event => {
@@ -82,7 +100,7 @@ export function attachSegmentNavigation(viewport, commit, {
     pointer.moved = true
     eventTarget.setPointerCapture?.(event.pointerId)
     event.preventDefault()
-    move(delta)
+    move(delta, pointer.slideGain)
     pointer.y = event.clientY
   }
   const pointerup = event => {
