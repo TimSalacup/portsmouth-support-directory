@@ -962,3 +962,39 @@ body {
 .is-dragging .segment-pane {
   pointer-events: none;
 }
+
+/* A single native scroll region on touch-first browsers, with status and
+   Return outside the scrolling content. No snapping or gesture handlers. */
+.touch-list-scroll {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  touch-action: auto;
+  padding-inline-end: 12px;
+}
+.touch-list-scroll:focus-visible {
+  outline: 2px solid #0d3c7c;
+  outline-offset: -2px;
+}
+.touch-list-items {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.touch-list-item {
+  padding-block: 16px 24px;
+}
+.touch-list-item + .touch-list-item {
+  border-top: 1px solid rgb(13 60 124 / 16%);
+  padding-block-start: 24px;
+}
+.touch-list-item .segment-content {
+  animation: none;
+}
+@media (hover: none) and (pointer: coarse) and (max-width: 639px) {
+  .category-detail {
+    margin-top: 12px;
+    height: calc(100dvh - clamp(64px, 18dvh, 160px) - 120px);
+  }
+}

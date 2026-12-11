@@ -1,32 +1,74 @@
-// Actual app + Chromium touch input. Start npm run dev before running this file.
-const {chromium}=require(process.env.PLAYWRIGHT_MODULE || 'playwright')
-const assert=require('node:assert/strict')
-;(async()=>{
- const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH || '/usr/bin/chromium',args:['--no-sandbox']})
- try{
- const context=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true,reducedMotion:'reduce'})
- const page=await context.newPage(), errors=[];page.on('pageerror',e=>errors.push(e.message))
- await page.goto(process.env.BASE_URL || 'http://127.0.0.1:5173')
- const title='Smoking, Alcohol, Weight Management, Drug  and Substance Abuse'
- const card=page.getByRole('button',{name:title,exact:true});await card.scrollIntoViewIfNeeded();await card.tap()
- await page.waitForSelector('.directory-grid.is-open')
- assert.match(await page.locator('.segment-status').textContent(),/1 \/ 5/)
- const panel=page.locator('.segment-window')
- await panel.evaluate(el=>{const scroll=el.querySelector('.segment-pane:not([inert]) .segment-scroll');scroll.scrollTop=scroll.scrollHeight})
- const box=await panel.boundingBox(),x=box.x+box.width*.5,y=box.y+box.height*.85
- const cdp=await context.newCDPSession(page)
- const touch=(type,pos)=>cdp.send('Input.dispatchTouchEvent',{type,touchPoints:pos===undefined?[]:[{x,y:pos,id:1}]})
- await touch('touchStart',y);await touch('touchMove',y-box.height*.25);await page.waitForTimeout(30)
- const peek=await panel.evaluate(el=>parseFloat(el.style.getPropertyValue('--segment-offset')))
- assert.ok(peek < -box.height*.15,'The next pane must visibly track before touch release')
- await touch('touchMove',y-box.height*.1);await page.waitForTimeout(30)
- assert.ok(await panel.evaluate(el=>parseFloat(el.style.getPropertyValue('--segment-offset'))) > peek,'Reverse while still touching')
- await touch('touchMove',y-box.height*.7);await touch('touchEnd');await page.waitForTimeout(70)
- assert.match(await page.locator('.segment-status').textContent(),/2 \/ 5/)
- await page.setViewportSize({width:390,height:780});await page.waitForTimeout(80)
- assert.equal(await page.locator('.directory-grid.is-open').count(),1,'Height-only change must not close the listing')
- await page.getByRole('button',{name:'Return',exact:true}).tap();await page.waitForSelector('.directory-grid:not(.has-selection)')
- assert.deepEqual(errors,[])
- console.log('PASS actual phone entry: renamed category, touch peek/reversal before release, majority settling, height-only resize and Return')
- }finally{await browser.close()}
-})().catch(e=>{console.error(e);process.exitCode=1})
+// Actual app + browser. Start npm run dev before running this file.
+const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright')
+const assert = require('node:assert/strict')
+
+;(async () => {
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || '/usr/bin/chromium', args: ['--no-sandbox'] })
+  const baseURL = process.env.BASE_URL || 'http://127.0.0.1:5173'
+  const errors = []
+  async function open(context) {
+    const page = await context.newPage()
+    page.on('pageerror', error => errors.push(error.message))
+    await page.goto(baseURL)
+    const card = page.getByRole('button', { name: 'Paediatrics', exact: true })
+    await card.scrollIntoViewIfNeeded()
+    await card.click()
+    await page.waitForSelector('.directory-grid.is-open')
+    return page
+  }
+  try {
+    const context = await browser.newContext({ viewport: { width: 390, height: 630 }, isMobile: true, hasTouch: true, reducedMotion: 'reduce' })
+    const phone = await open(context)
+    assert.equal(await phone.evaluate(() => matchMedia('(hover: none) and (pointer: coarse)').matches), true)
+    const list = phone.getByRole('region', { name: 'Paediatrics listings' })
+    const status = phone.locator('.segment-status')
+    assert.match(await status.textContent(), /1 \/ 14/)
+    assert.equal(await list.getByRole('heading', { level: 2 }).count(), 14)
+    assert.equal(await phone.locator('.segment-arrow,.segment-window').count(), 0)
+    assert.equal(await list.evaluate(element => getComputedStyle(element).touchAction), 'auto')
+    const first = list.locator('.touch-list-item').first()
+    assert.match(await first.getByRole('heading', { level: 2 }).textContent(), /Hampshire Specialist CAMHS/)
+    assert.ok(await first.evaluate(element => element.offsetHeight) > (await list.boundingBox()).height)
+    const website = first.getByRole('link', { name: /hampshirecamhs/ })
+    assert.match(await website.getAttribute('href'), /hampshirecamhs/)
+    const box = await list.boundingBox(), startY = box.y + box.height * .8
+    const fixedStatus = (await status.boundingBox()).y
+    const session = await context.newCDPSession(phone)
+    const x = box.x + box.width * .55
+    async function swipe() {
+      const send = (type, y) => session.send('Input.dispatchTouchEvent', { type, touchPoints: y == null ? [] : [{ x, y, id: 1 }] })
+      await send('touchStart', startY)
+      for (let i = 1; i <= 10; i++) await send('touchMove', startY - box.height * .06 * i)
+      await send('touchEnd')
+    }
+    for (let i = 0; i < 4 && /1 \/ 14$/.test(await status.textContent()); i++) {
+      await swipe()
+      await phone.waitForTimeout(240)
+    }
+    assert.doesNotMatch(await status.textContent(), /1 \/ 14$/)
+    assert.equal((await status.boundingBox()).y, fixedStatus)
+    await list.evaluate(element => { element.scrollTop = element.scrollHeight })
+    await phone.waitForFunction(() => document.querySelector('.segment-status').textContent.endsWith('14 / 14'))
+    await list.evaluate(element => { element.scrollTop = 0 })
+    await phone.waitForFunction(() => document.querySelector('.segment-status').textContent.endsWith('1 / 14'))
+    await phone.getByRole('button', { name: 'Return', exact: true }).tap()
+    await phone.waitForSelector('.directory-grid:not(.has-selection)')
+    await context.close()
+
+    const mouse = await browser.newContext({ viewport: { width: 1280, height: 800 }, reducedMotion: 'reduce' })
+    const desktop = await open(mouse)
+    assert.equal(await desktop.locator('.touch-list-scroll').count(), 0)
+    const wheel = desktop.locator('.segment-window')
+    await wheel.evaluate(panel => {
+      const text = panel.querySelector('.segment-pane:not([inert]) .segment-scroll')
+      text.scrollTop = text.scrollHeight
+      panel.dispatchEvent(new WheelEvent('wheel', { deltaY: panel.clientHeight * .65, bubbles: true, cancelable: true }))
+    })
+    await desktop.waitForFunction(() => document.querySelector('.segment-status').textContent.endsWith('2 / 14'))
+    assert.match(await wheel.getByRole('heading', { level: 2 }).textContent(), /Barnardo/)
+    assert.deepEqual(errors, [])
+    console.log('PASS app entry: native long list and counter on touch, desktop wheel preserved')
+  } finally {
+    await browser.close()
+  }
+})().catch(error => { console.error(error); process.exitCode = 1 })

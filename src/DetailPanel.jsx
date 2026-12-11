@@ -1,6 +1,18 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { attachSegmentNavigation } from './segment-navigation.mjs'
+import { observeReadingPosition } from './reading-position.mjs'
 import { canLinkContact, CRISIS_SOURCE_NOTE } from './verbatim-content.mjs'
+
+// Use primary input, not width: a narrow desktop window still uses the
+// wheel, and a touch-first tablet uses the list even in landscape.
+const touchModeQuery = '(hover: none) and (pointer: coarse)'
+const getTouchMode = () => window.matchMedia(touchModeQuery).matches
+const subscribeTouchMode = listener => {
+  const media = window.matchMedia(touchModeQuery)
+  media.addEventListener('change', listener)
+  return () => media.removeEventListener('change', listener)
+}
+const desktopOnServer = () => false
 
 function SegmentContent({ segment, category, headingRef }) {
   return <><article className="segment-content">
@@ -14,7 +26,38 @@ function SegmentContent({ segment, category, headingRef }) {
   </>
 }
 
-export default function DetailPanel({ category, segments, close, active }) {
+function ReturnControl({ close }) {
+  return <div className="detail-controls">
+    <button type="button" className="return-button" onClick={close}>
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="m10 5-7 7 7 7M3 12h18" /></svg>Return
+    </button>
+  </div>
+}
+
+function TouchDetail({ category, segments, close, active }) {
+  const [index, setIndex] = useState(0)
+  const viewport = useRef(null)
+  const list = useRef(null)
+  const firstHeading = useRef(null)
+  useLayoutEffect(() => {
+    if (!active) return
+    firstHeading.current?.focus({ preventScroll: true })
+    return observeReadingPosition(viewport.current, list.current, setIndex)
+  }, [active])
+  return <>
+    <p className="segment-status">{category}{segments.length > 1 ? ` · ${index + 1} / ${segments.length}` : ''}</p>
+    <div ref={viewport} className="touch-list-scroll" role="region" aria-label={`${category} listings`} tabIndex={0}>
+      <ol ref={list} role="list" className="touch-list-items">
+        {segments.map((segment, i) => <li key={i} className="touch-list-item">
+          <SegmentContent segment={segment} category={category} headingRef={i === 0 ? firstHeading : undefined} />
+        </li>)}
+      </ol>
+    </div>
+    <ReturnControl close={close} />
+  </>
+}
+
+function DesktopDetail({ category, segments, close, active }) {
   const [index, setIndex] = useState(0)
   const [moving, setMoving] = useState(false)
   const windowRef = useRef(null)
@@ -59,11 +102,7 @@ export default function DetailPanel({ category, segments, close, active }) {
           </div>
         </div>)}
       </div>
-      <div className="detail-controls">
-        <button type="button" className="return-button" onClick={close}>
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="m10 5-7 7 7 7M3 12h18" /></svg>Return
-        </button>
-      </div>
+      <ReturnControl close={close} />
       <button type="button" className="previous-segment segment-arrow" hidden={index === 0} aria-disabled={moving} onClick={() => step(-1)} aria-label="Previous segment">
         <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="m5 15 7-7 7 7" /></svg>
       </button>
@@ -72,4 +111,9 @@ export default function DetailPanel({ category, segments, close, active }) {
       </button>
     </>
   )
+}
+
+export default function DetailPanel(props) {
+  const touch = useSyncExternalStore(subscribeTouchMode, getTouchMode, desktopOnServer)
+  return touch ? <TouchDetail {...props} /> : <DesktopDetail {...props} />
 }
